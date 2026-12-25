@@ -1,13 +1,56 @@
 {
-  "description": "Naming contract shared by op-to-akv and akv-to-op. Keep this file identical in both repositories. op-to-akv writes each 1Password field as the secret name with the location tags op-item, op-section (only if set) and op-field; akv-to-op must map that secret and its tags back to the same item, section and field.",
+  "description": "Naming contract shared by op-to-akv and akv-to-op. Keep this file identical in both repositories. op-to-akv writes each 1Password field as the secret name with the location tags op-item, op-section (only if set) and op-field; akv-to-op must map that secret and its tags back to the same item, section and field. Cases with bare=true are the main field of an item tagged akv/bare-name, stored under the item name alone. mainField lists an item's fields and the index of its main field (-1 for none).",
   "cases": [
-    {"item": "myapp", "section": "", "field": "db-password", "secret": "myapp-db-password"},
-    {"item": "home-assistant", "section": "", "field": "db-password", "secret": "home-assistant-db-password"},
-    {"item": "postgres", "section": "AZURE", "field": "storage-account", "secret": "postgres-azure-storage-account"},
-    {"item": "cloudnative-pg", "section": "azure", "field": "storage-key", "secret": "cloudnative-pg-azure-storage-key"},
-    {"item": "Billing API", "section": "", "field": "Client ID", "secret": "billing-api-client-id"},
-    {"item": "aws-iam-return-my-ip-", "section": "", "field": "access-key", "secret": "aws-iam-return-my-ip--access-key"},
-    {"item": "my item", "section": "", "field": "my field!", "secret": "my-item-my-field-"},
-    {"item": "Ümlaut Störung", "section": "Prod (EU)", "field": "API key", "secret": "-mlaut-st-rung-prod--eu--api-key"}
+    {"item": "myapp", "section": "", "field": "db-password", "secret": "myapp-db-password", "bare": false},
+    {"item": "home-assistant", "section": "", "field": "db-password", "secret": "home-assistant-db-password", "bare": false},
+    {"item": "postgres", "section": "AZURE", "field": "storage-account", "secret": "postgres-azure-storage-account", "bare": false},
+    {"item": "cloudnative-pg", "section": "azure", "field": "storage-key", "secret": "cloudnative-pg-azure-storage-key", "bare": false},
+    {"item": "Billing API", "section": "", "field": "Client ID", "secret": "billing-api-client-id", "bare": false},
+    {"item": "aws-iam-return-my-ip-", "section": "", "field": "access-key", "secret": "aws-iam-return-my-ip--access-key", "bare": false},
+    {"item": "my item", "section": "", "field": "my field!", "secret": "my-item-my-field-", "bare": false},
+    {"item": "Ümlaut Störung", "section": "Prod (EU)", "field": "API key", "secret": "-mlaut-st-rung-prod--eu--api-key", "bare": false},
+    {"item": "homelab-backup-encryption-key", "section": "", "field": "password", "secret": "homelab-backup-encryption-key", "bare": true},
+    {"item": "Backup Key", "section": "", "field": "Credential", "secret": "backup-key", "bare": true}
+  ],
+  "mainField": [
+    {
+      "fields": [
+        {"section": "", "label": "username"},
+        {"section": "", "label": "password"}
+      ],
+      "want": 1
+    },
+    {
+      "fields": [
+        {"section": "", "label": "password"},
+        {"section": "", "label": "credential"}
+      ],
+      "want": 1
+    },
+    {
+      "fields": [
+        {"section": "", "label": "Value"},
+        {"section": "", "label": "PASSWORD"}
+      ],
+      "want": 1
+    },
+    {
+      "fields": [
+        {"section": "AZURE", "label": "password"},
+        {"section": "", "label": "value"}
+      ],
+      "want": 1
+    },
+    {
+      "fields": [
+        {"section": "AZURE", "label": "password"},
+        {"section": "", "label": "api-key"}
+      ],
+      "want": -1
+    },
+    {
+      "fields": [],
+      "want": -1
+    }
   ]
 }

@@ -73,11 +73,28 @@ Each 1Password item/section/field path becomes one Key Vault secret:
 | `myapp/db-password` | `myapp-db-password` |
 | `postgres/AZURE/storage-account` | `postgres-azure-storage-account` |
 | `Billing API/Client ID` | `billing-api-client-id` |
+| `backup-key/password`, item tagged `akv/bare-name` | `backup-key` ([see below](#secrets-named-after-the-item-akvbare-name)) |
 
 - Names are lowercased, every character outside `[a-z0-9-]` becomes `-`, and names are truncated to 127 characters.
 - Empty fields, one-time passwords (with a warning) and archived items are skipped.
 - If two fields map to the same name, the first one wins and the collision is reported.
 - Each secret is tagged with its exact 1Password location: `op-item`, `op-section` (if the field is in a section) and `op-field`. The flat name loses where the item name ends, as well as casing and spaces; with these tags [akv-to-op](https://github.com/olohmann/akv-to-op) restores exactly the original item, section and field. Other tags on a secret are kept. Outdated location tags are fixed without creating a new secret version (`[retag]`). Both tools test against the same [naming contract](testdata/naming-contract.json).
+
+### Secrets named after the item (`akv/bare-name`)
+
+Some secrets are a single value, such as an encryption key or a token, and are best named after the item alone: `backup-key` instead of `backup-key-password`. Mark such an item in 1Password with the **item tag `akv/bare-name`**; both tools then agree on the name:
+
+| 1Password item | Key Vault secret |
+|---|---|
+| `backup-key` with field `password`, **not tagged** | `backup-key-password` |
+| `backup-key` with field `password`, tagged `akv/bare-name` | `backup-key` |
+| `Billing API` with fields `credential` and `url`, tagged `akv/bare-name` | `billing-api` (credential) and `billing-api-url` |
+
+- Only the item's **main field** gets the item name: the first field outside a section labelled `credential`, else `password`, else `value` (case-insensitive). All other fields keep the `item[-section]-field` name.
+- An item that is tagged but has no main field is synced with the normal names, with a warning.
+- The tag is explicit on purpose: items that look alike (say, two *Password* items with one `password` field each) may be named either way in an existing Key Vault, and guessing would rename secrets that workloads already read.
+- [akv-to-op](https://github.com/olohmann/akv-to-op) adds the tag itself when it maps a secret named after an item to that item's main field, so syncing in either direction keeps one secret.
+- **Switching an item over** renames its Key Vault secret from `item-password` to `item`. Update whatever reads the secret, then remove the old one with `op-to-akv sync --mirror` (soft delete, recoverable). Until then, akv-to-op maps both names to the main field and ignores the old one with a warning if both exist.
 
 ## ⚙️ Configuration
 

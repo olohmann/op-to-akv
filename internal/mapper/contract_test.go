@@ -7,8 +7,15 @@ import (
 	"testing"
 )
 
-type contractCase struct {
-	Item, Section, Field, Secret string
+type contract struct {
+	Cases []struct {
+		Item, Section, Field, Secret string
+		Bare                         bool
+	}
+	MainField []struct {
+		Fields []FieldRef
+		Want   int
+	}
 }
 
 // TestNamingContract checks the naming contract shared with akv-to-op.
@@ -17,20 +24,29 @@ func TestNamingContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var contract struct{ Cases []contractCase }
-	if err := json.Unmarshal(data, &contract); err != nil {
+	var c contract
+	if err := json.Unmarshal(data, &c); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range contract.Cases {
-		if got := ToAKVName(c.Item, c.Section, c.Field); got != c.Secret {
-			t.Errorf("ToAKVName(%q, %q, %q) = %q, want %q", c.Item, c.Section, c.Field, got, c.Secret)
+	for _, tc := range c.Cases {
+		got := ToAKVName(tc.Item, tc.Section, tc.Field)
+		if tc.Bare {
+			got = BareAKVName(tc.Item)
 		}
-		want := map[string]string{TagItem: c.Item, TagField: c.Field}
-		if c.Section != "" {
-			want[TagSection] = c.Section
+		if got != tc.Secret {
+			t.Errorf("%+v: secret name = %q", tc, got)
 		}
-		if got := LocationTags(c.Item, c.Section, c.Field); !maps.Equal(got, want) {
-			t.Errorf("LocationTags(%q, %q, %q) = %v, want %v", c.Item, c.Section, c.Field, got, want)
+		want := map[string]string{TagItem: tc.Item, TagField: tc.Field}
+		if tc.Section != "" {
+			want[TagSection] = tc.Section
+		}
+		if got := LocationTags(tc.Item, tc.Section, tc.Field); !maps.Equal(got, want) {
+			t.Errorf("LocationTags(%q, %q, %q) = %v, want %v", tc.Item, tc.Section, tc.Field, got, want)
+		}
+	}
+	for _, tc := range c.MainField {
+		if got := MainField(tc.Fields); got != tc.Want {
+			t.Errorf("MainField(%+v) = %d, want %d", tc.Fields, got, tc.Want)
 		}
 	}
 }

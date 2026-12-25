@@ -227,6 +227,19 @@ func TestPlan_EmptyVaults(t *testing.T) {
 	}
 }
 
+func TestBuildEntries_BareName(t *testing.T) {
+	entries, _ := BuildEntries([]op.Field{
+		{ItemName: "Backup Key", FieldLabel: "password", Value: "p", Bare: true},
+		{ItemName: "Backup Key", FieldLabel: "username", Value: "u"},
+	})
+	if len(entries) != 2 || entries[0].AKVName != "backup-key" || entries[1].AKVName != "backup-key-username" {
+		t.Errorf("got %+v", entries)
+	}
+	if entries[0].Tags[mapper.TagItem] != "Backup Key" || entries[0].Tags[mapper.TagField] != "password" {
+		t.Errorf("bare secret must keep its location tags, got %v", entries[0].Tags)
+	}
+}
+
 func TestBuildEntries_Collisions(t *testing.T) {
 	entries, warnings := BuildEntries([]op.Field{
 		{ItemName: "myapp", FieldLabel: "db-password", Value: "1"},

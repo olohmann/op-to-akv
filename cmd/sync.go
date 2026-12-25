@@ -29,7 +29,16 @@ var (
 var syncCmd = &cobra.Command{
 	Use:   "sync",
 	Short: "Sync secrets from 1Password vault to Azure Key Vault",
-	RunE:  runSync,
+	Long: `Sync every field of a 1Password vault into Azure Key Vault.
+
+Each field becomes the secret item[-section]-field (lowercased, characters
+outside [a-z0-9-] replaced by "-"). The main field (credential, password or
+value) of an item tagged akv/bare-name is named after the item alone:
+backup-key instead of backup-key-password.
+
+Every secret is tagged with its exact 1Password location (op-item,
+op-section, op-field), which akv-to-op uses to restore it.`,
+	RunE: runSync,
 }
 
 func init() {
@@ -170,12 +179,17 @@ func loadFields(ctx context.Context, vault string) ([]op.Field, error) {
 	return fields, nil
 }
 
-// BuildEntries maps fields to AKV secret names. A field whose name is
+// BuildEntries maps fields to AKV secret names: item[-section]-field, or
+// the item name alone for the main field of an item tagged
+// mapper.BareNameTag. A field whose name is
 // already taken by an earlier field is skipped and reported as a warning.
 func BuildEntries(fields []op.Field) (entries []SyncEntry, warnings []string) {
 	seen := make(map[string]string)
 	for _, f := range fields {
 		akvN := mapper.ToAKVName(f.ItemName, f.SectionTitle, f.FieldLabel)
+		if f.Bare {
+			akvN = mapper.BareAKVName(f.ItemName)
+		}
 		opPath := mapper.OPPath(f.ItemName, f.SectionTitle, f.FieldLabel)
 		if prev, ok := seen[akvN]; ok {
 			warnings = append(warnings, fmt.Sprintf("%q and %q both map to AKV name %q; the latter is ignored", prev, opPath, akvN))

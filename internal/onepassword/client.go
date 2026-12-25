@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/1password/onepassword-sdk-go"
+
+	"github.com/olohmann/op-to-akv/internal/mapper"
 )
 
 // getAllBatchSize is the number of items fetched per Items().GetAll call.
@@ -20,6 +22,9 @@ type Field struct {
 	SectionTitle string
 	FieldLabel   string
 	Value        string
+	// Bare marks the main field of an item tagged mapper.BareNameTag; it is
+	// stored under the item name alone.
+	Bare bool
 }
 
 // Client wraps the 1Password SDK client.
@@ -139,6 +144,19 @@ func itemFields(item onepassword.Item) (fields []Field, warnings []string) {
 			FieldLabel:   f.Title,
 			Value:        f.Value,
 		})
+	}
+
+	if mapper.HasBareNameTag(item.Tags) {
+		refs := make([]mapper.FieldRef, len(fields))
+		for i, f := range fields {
+			refs[i] = mapper.FieldRef{Section: f.SectionTitle, Label: f.FieldLabel}
+		}
+		if i := mapper.MainField(refs); i >= 0 {
+			fields[i].Bare = true
+		} else {
+			warnings = append(warnings, fmt.Sprintf("item %q is tagged %q but has no %s field outside a section; using normal names",
+				item.Title, mapper.BareNameTag, strings.Join(mapper.MainFieldLabels, ", ")))
+		}
 	}
 	return fields, warnings
 }
