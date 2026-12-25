@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/1password/onepassword-sdk-go"
 )
@@ -37,7 +38,7 @@ func NewClient(ctx context.Context, version string) (*Client, error) {
 	client, err := onepassword.NewClient(
 		ctx,
 		onepassword.WithServiceAccountToken(token),
-		onepassword.WithIntegrationInfo("op-to-akv", version),
+		onepassword.WithIntegrationInfo("op-to-akv", integrationVersion(version)),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("creating 1Password client: %w", err)
@@ -140,4 +141,21 @@ func itemFields(item onepassword.Item) (fields []Field, warnings []string) {
 		})
 	}
 	return fields, warnings
+}
+
+// maxIntegrationVersion is the longest integration version 1Password accepts.
+const maxIntegrationVersion = 20
+
+// integrationVersion shortens version to what 1Password accepts. Pseudo-
+// versions such as v0.0.0-20261212083700-ae8cc28abcde+dirty (stamped by
+// "go build" and by "go install" of an untagged commit) become the commit hash.
+func integrationVersion(version string) string {
+	if len(version) <= maxIntegrationVersion {
+		return version
+	}
+	version, _, _ = strings.Cut(version, "+")
+	if len(version) > maxIntegrationVersion {
+		version = version[strings.LastIndex(version, "-")+1:]
+	}
+	return version[:min(len(version), maxIntegrationVersion)]
 }

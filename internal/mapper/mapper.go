@@ -27,6 +27,36 @@ func ToAKVName(itemName, sectionTitle, fieldLabel string) string {
 	return name
 }
 
+// Tag keys stored on every secret op-to-akv writes. They record the exact
+// 1Password location, which the flat secret name cannot, so akv-to-op can
+// restore it. Keep in sync with akv-to-op.
+const (
+	TagItem    = "op-item"
+	TagSection = "op-section"
+	TagField   = "op-field"
+)
+
+// LocationTagKeys are all tag keys managed by op-to-akv.
+var LocationTagKeys = []string{TagItem, TagSection, TagField}
+
+// maxTagValue is the maximum length of a Key Vault tag value.
+const maxTagValue = 256
+
+// LocationTags returns the location tags of a field (op-section only if the
+// field is in a section), or nil if a value does not fit into a tag.
+func LocationTags(itemName, sectionTitle, fieldLabel string) map[string]string {
+	tags := map[string]string{TagItem: itemName, TagField: fieldLabel}
+	if sectionTitle != "" {
+		tags[TagSection] = sectionTitle
+	}
+	for _, v := range tags {
+		if len(v) > maxTagValue {
+			return nil
+		}
+	}
+	return tags
+}
+
 // OPPath returns the human-readable 1Password path for display.
 func OPPath(itemName, sectionTitle, fieldLabel string) string {
 	if sectionTitle != "" {

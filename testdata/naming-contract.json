@@ -1,0 +1,13 @@
+{
+  "description": "Naming contract shared by op-to-akv and akv-to-op. Keep this file identical in both repositories. op-to-akv writes each 1Password field as the secret name with the location tags op-item, op-section (only if set) and op-field; akv-to-op must map that secret and its tags back to the same item, section and field.",
+  "cases": [
+    {"item": "myapp", "section": "", "field": "db-password", "secret": "myapp-db-password"},
+    {"item": "home-assistant", "section": "", "field": "db-password", "secret": "home-assistant-db-password"},
+    {"item": "postgres", "section": "AZURE", "field": "storage-account", "secret": "postgres-azure-storage-account"},
+    {"item": "cloudnative-pg", "section": "azure", "field": "storage-key", "secret": "cloudnative-pg-azure-storage-key"},
+    {"item": "Billing API", "section": "", "field": "Client ID", "secret": "billing-api-client-id"},
+    {"item": "aws-iam-return-my-ip-", "section": "", "field": "access-key", "secret": "aws-iam-return-my-ip--access-key"},
+    {"item": "my item", "section": "", "field": "my field!", "secret": "my-item-my-field-"},
+    {"item": "Ümlaut Störung", "section": "Prod (EU)", "field": "API key", "secret": "-mlaut-st-rung-prod--eu--api-key"}
+  ]
+}

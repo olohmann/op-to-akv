@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/olohmann/op-to-akv/internal/keyvault"
+	"github.com/olohmann/op-to-akv/internal/mapper"
 	op "github.com/olohmann/op-to-akv/internal/onepassword"
 )
 
@@ -16,7 +18,9 @@ import (
 type mockSecretClient struct {
 	mu       sync.Mutex
 	secrets  map[string]string // current state: name → value
-	compared int               // number of CompareSecret calls
+	tags     map[string]map[string]string
+	retagged []string
+	compared int // number of CompareSecret calls
 	deleted  []string
 	written  []string
 	failOn   string // secret name whose operations fail
@@ -24,31 +28,43 @@ type mockSecretClient struct {
 }
 
 func newMockClient(existing map[string]string) *mockSecretClient {
-	return &mockSecretClient{secrets: maps.Clone(existing)}
+	return &mockSecretClient{secrets: maps.Clone(existing), tags: map[string]map[string]string{}}
 }
 
-func (m *mockSecretClient) CompareSecret(_ context.Context, name, value string) (keyvault.SecretStatus, error) {
+func (m *mockSecretClient) CompareSecret(_ context.Context, name, value string, tags map[string]string) (keyvault.SecretStatus, map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.compared++
 	if name == m.failOn {
-		return 0, errors.New("forbidden")
+		return 0, nil, errors.New("forbidden")
 	}
+	merged := keyvault.MergeTags(m.tags[name], tags)
 	existing, ok := m.secrets[name]
-	if !ok {
-		return keyvault.SecretNew, nil
+	switch {
+	case !ok:
+		return keyvault.SecretNew, merged, nil
+	case existing != value:
+		return keyvault.SecretChanged, merged, nil
+	case !maps.Equal(m.tags[name], merged):
+		return keyvault.SecretRetag, merged, nil
 	}
-	if existing == value {
-		return keyvault.SecretUnchanged, nil
-	}
-	return keyvault.SecretChanged, nil
+	return keyvault.SecretUnchanged, merged, nil
 }
 
-func (m *mockSecretClient) SetSecret(_ context.Context, name, value string) error {
+func (m *mockSecretClient) SetSecret(_ context.Context, name, value string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.secrets[name] = value
+	m.tags[name] = tags
 	m.written = append(m.written, name)
+	return nil
+}
+
+func (m *mockSecretClient) SetTags(_ context.Context, name string, tags map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tags[name] = tags
+	m.retagged = append(m.retagged, name)
 	return nil
 }
 
@@ -263,5 +279,41 @@ func TestHasChanges(t *testing.T) {
 		if got := tt.result.HasChanges(); got != tt.want {
 			t.Errorf("HasChanges() %s: got %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestPlanAndApply_LocationTags(t *testing.T) {
+	mock := newMockClient(map[string]string{"myapp-db-password": "pw", "myapp-admin-username": "alice"})
+	// Written before op-to-akv stored tags; a foreign tag must survive.
+	mock.tags["myapp-db-password"] = map[string]string{"owner": "terraform"}
+	mock.tags["myapp-admin-username"] = mapper.LocationTags("myapp", "", "admin-username")
+	entries, _ := BuildEntries([]op.Field{
+		{ItemName: "myapp", FieldLabel: "db-password", Value: "pw"},
+		{ItemName: "myapp", FieldLabel: "admin-username", Value: "alice"},
+		{ItemName: "Billing API", SectionTitle: "Prod", FieldLabel: "Client ID", Value: "id"},
+	})
+
+	planned, result, err := Plan(context.Background(), mock, entries, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (SyncResult{New: 1, Retagged: 1, Unchanged: 1}); result != want {
+		t.Errorf("plan: got %+v, want %+v", result, want)
+	}
+	if len(mock.written)+len(mock.retagged) != 0 {
+		t.Error("plan must not write")
+	}
+
+	Apply(context.Background(), mock, entries, planned)
+	if !slices.Equal(mock.retagged, []string{"myapp-db-password"}) || !slices.Equal(mock.written, []string{"billing-api-prod-client-id"}) {
+		t.Errorf("retagged %v, written %v", mock.retagged, mock.written)
+	}
+	want := map[string]string{"owner": "terraform", "op-item": "myapp", "op-field": "db-password"}
+	if got := mock.tags["myapp-db-password"]; !maps.Equal(got, want) {
+		t.Errorf("tags = %v, want %v", got, want)
+	}
+	want = map[string]string{"op-item": "Billing API", "op-section": "Prod", "op-field": "Client ID"}
+	if got := mock.tags["billing-api-prod-client-id"]; !maps.Equal(got, want) {
+		t.Errorf("tags = %v, want %v", got, want)
 	}
 }

@@ -37,3 +37,9 @@ func TestOPPath(t *testing.T) {
 		}
 	}
 }
+
+func TestLocationTags_TooLong(t *testing.T) {
+	if got := LocationTags(strings.Repeat("a", 257), "", "f"); got != nil {
+		t.Errorf("got %v, want nil", got)
+	}
+}

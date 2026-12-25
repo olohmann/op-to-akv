@@ -3,6 +3,7 @@ package keyvault
 import (
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,5 +30,21 @@ func TestIsDeletedButRecoverable(t *testing.T) {
 	otherConflict := responseError(http.StatusConflict, `{"error":{"code":"Conflict","message":"something else"}}`)
 	if isDeletedButRecoverable(otherConflict) || isDeletedButRecoverable(errors.New("boom")) || isDeletedButRecoverable(nil) {
 		t.Error("false positive")
+	}
+}
+
+func TestMergeTags(t *testing.T) {
+	existing := map[string]string{"owner": "tf", "op-item": "old", "op-section": "stale", "op-field": "f"}
+	got := MergeTags(existing, map[string]string{"op-item": "new", "op-field": "f"})
+	want := map[string]string{"owner": "tf", "op-item": "new", "op-field": "f"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if existing["op-item"] != "old" {
+		t.Error("existing must not be modified")
+	}
+	// Values too long for a tag: location tags are removed, not left stale.
+	if got := MergeTags(existing, nil); !maps.Equal(got, map[string]string{"owner": "tf"}) {
+		t.Errorf("got %v", got)
 	}
 }

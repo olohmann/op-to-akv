@@ -45,12 +45,14 @@ type SyncEntry struct {
 	OPPath  string
 	AKVName string
 	Value   string
+	Tags    map[string]string // location tags (op-item, op-section, op-field)
 }
 
 // SyncResult holds the counts from a plan or sync operation.
 type SyncResult struct {
 	New       int
 	Changed   int
+	Retagged  int
 	Unchanged int
 	Deleted   int
 	Errors    int
@@ -58,14 +60,15 @@ type SyncResult struct {
 
 // HasChanges returns true if the result includes any modifications.
 func (r SyncResult) HasChanges() bool {
-	return r.New > 0 || r.Changed > 0 || r.Deleted > 0
+	return r.New > 0 || r.Changed > 0 || r.Retagged > 0 || r.Deleted > 0
 }
 
 // SyncAction describes what happened or would happen to a single secret.
 type SyncAction struct {
 	Name   string
-	Status string // plan: "new", "changed", "unchanged", "delete", "error"; apply: "created", "updated", "unchanged", "deleted", "error"
+	Status string // plan: "new", "changed", "retag", "unchanged", "delete", "error"; apply: "created", "updated", "retagged", "unchanged", "deleted", "error"
 	Error  error
+	Tags   map[string]string // full tag set to write
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
@@ -116,8 +119,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	// Without --force: preview changes and ask for confirmation
 	if !force {
 		printDryRunActions(os.Stdout, os.Stderr, planned)
-		fmt.Printf("\nSummary: %d new, %d changed, %d unchanged, %d delete, %d errors\n",
-			planResult.New, planResult.Changed, planResult.Unchanged, planResult.Deleted, planResult.Errors)
+		printPlanSummary(os.Stdout, planResult)
 
 		if planResult.Errors > 0 {
 			return fmt.Errorf("%d secret(s) could not be compared; nothing applied", planResult.Errors)
@@ -180,7 +182,10 @@ func BuildEntries(fields []op.Field) (entries []SyncEntry, warnings []string) {
 			continue
 		}
 		seen[akvN] = opPath
-		entries = append(entries, SyncEntry{OPPath: opPath, AKVName: akvN, Value: f.Value})
+		entries = append(entries, SyncEntry{
+			OPPath: opPath, AKVName: akvN, Value: f.Value,
+			Tags: mapper.LocationTags(f.ItemName, f.SectionTitle, f.FieldLabel),
+		})
 	}
 	return entries, warnings
 }
@@ -214,11 +219,11 @@ func Plan(ctx context.Context, client keyvault.SecretClient, entries []SyncEntry
 	g.SetLimit(compareConcurrency)
 	for i, e := range entries {
 		g.Go(func() error {
-			status, err := client.CompareSecret(ctx, e.AKVName, e.Value)
+			status, tags, err := client.CompareSecret(ctx, e.AKVName, e.Value, e.Tags)
 			if err != nil {
 				actions[i] = SyncAction{Name: e.AKVName, Status: "error", Error: err}
 			} else {
-				actions[i] = SyncAction{Name: e.AKVName, Status: status.String()}
+				actions[i] = SyncAction{Name: e.AKVName, Status: status.String(), Tags: tags}
 			}
 			return nil
 		})
@@ -232,6 +237,8 @@ func Plan(ctx context.Context, client keyvault.SecretClient, entries []SyncEntry
 			result.New++
 		case "changed":
 			result.Changed++
+		case "retag":
+			result.Retagged++
 		case "unchanged":
 			result.Unchanged++
 		case "error":
@@ -254,7 +261,7 @@ func Plan(ctx context.Context, client keyvault.SecretClient, entries []SyncEntry
 }
 
 // Apply executes planned actions: new and changed secrets are written,
-// "delete" secrets are deleted. Planning errors are carried over.
+// outdated location tags are updated, "delete" secrets are deleted. Planning errors are carried over.
 func Apply(ctx context.Context, client keyvault.SecretClient, entries []SyncEntry, planned []SyncAction) ([]SyncAction, SyncResult) {
 	values := make(map[string]string, len(entries))
 	for _, e := range entries {
@@ -276,7 +283,7 @@ func Apply(ctx context.Context, client keyvault.SecretClient, entries []SyncEntr
 		case "error":
 			fail(p.Name, p.Error)
 		case "new", "changed":
-			if err := client.SetSecret(ctx, p.Name, values[p.Name]); err != nil {
+			if err := client.SetSecret(ctx, p.Name, values[p.Name], p.Tags); err != nil {
 				fail(p.Name, err)
 				continue
 			}
@@ -287,6 +294,13 @@ func Apply(ctx context.Context, client keyvault.SecretClient, entries []SyncEntr
 				actions = append(actions, SyncAction{Name: p.Name, Status: "updated"})
 				result.Changed++
 			}
+		case "retag":
+			if err := client.SetTags(ctx, p.Name, p.Tags); err != nil {
+				fail(p.Name, err)
+				continue
+			}
+			actions = append(actions, SyncAction{Name: p.Name, Status: "retagged"})
+			result.Retagged++
 		case "delete":
 			if err := client.DeleteSecret(ctx, p.Name); err != nil {
 				fail(p.Name, err)
@@ -332,8 +346,13 @@ func printDryRunActions(w, errW io.Writer, actions []SyncAction) {
 	}
 }
 
+func printPlanSummary(w io.Writer, r SyncResult) {
+	fmt.Fprintf(w, "\nSummary: %d new, %d changed, %d retag, %d unchanged, %d delete, %d errors\n",
+		r.New, r.Changed, r.Retagged, r.Unchanged, r.Deleted, r.Errors)
+}
+
 func printDryRunSummary(w io.Writer, r SyncResult) {
-	fmt.Fprintf(w, "\nSummary: %d new, %d changed, %d unchanged, %d delete, %d errors\n", r.New, r.Changed, r.Unchanged, r.Deleted, r.Errors)
+	printPlanSummary(w, r)
 	fmt.Fprintln(w, "Dry-run mode — no changes made. Run without --dry-run to apply.")
 }
 
@@ -351,5 +370,6 @@ func printSyncActions(w, errW io.Writer, actions []SyncAction) {
 }
 
 func printSyncSummary(w io.Writer, r SyncResult) {
-	fmt.Fprintf(w, "\nSummary: %d created, %d updated, %d unchanged, %d deleted, %d errors\n", r.New, r.Changed, r.Unchanged, r.Deleted, r.Errors)
+	fmt.Fprintf(w, "\nSummary: %d created, %d updated, %d retagged, %d unchanged, %d deleted, %d errors\n",
+		r.New, r.Changed, r.Retagged, r.Unchanged, r.Deleted, r.Errors)
 }

@@ -77,6 +77,7 @@ Each 1Password item/section/field path becomes one Key Vault secret:
 - Names are lowercased, every character outside `[a-z0-9-]` becomes `-`, and names are truncated to 127 characters.
 - Empty fields, one-time passwords (with a warning) and archived items are skipped.
 - If two fields map to the same name, the first one wins and the collision is reported.
+- Each secret is tagged with its exact 1Password location: `op-item`, `op-section` (if the field is in a section) and `op-field`. The flat name loses where the item name ends, as well as casing and spaces; with these tags [akv-to-op](https://github.com/olohmann/akv-to-op) restores exactly the original item, section and field. Other tags on a secret are kept. Outdated location tags are fixed without creating a new secret version (`[retag]`). Both tools test against the same [naming contract](testdata/naming-contract.json).
 
 ## ⚙️ Configuration
 
@@ -137,7 +138,7 @@ Found 2 items, 4 fields
   myapp-jwt-secret                         [new]
   postgres-azure-storage-account           [unchanged]
 
-Summary: 1 new, 1 changed, 2 unchanged, 0 delete, 0 errors
+Summary: 1 new, 1 changed, 0 retag, 2 unchanged, 0 delete, 0 errors
 
 Apply these changes? [y/N]:
 ```
